@@ -1,0 +1,58 @@
+# Vigia de queda do MEDSIS: abre os enderecos a cada 15 minutos.
+# Se algum cair, o job falha e o GitHub avisa por e-mail quem mexeu por ultimo no agendamento.
+name: Alerta de queda
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+    # Uma vez por mes: reativa este roteiro (o GitHub desliga agendamento parado ha 60 dias).
+    - cron: "7 12 1 * *"
+  workflow_dispatch:
+    inputs:
+      testar_falha:
+        description: "Falhar de proposito (para testar o e-mail)"
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  checar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Os enderecos respondem com a pagina certa
+        env:
+          TESTAR_FALHA: ${{ inputs.testar_falha }}
+        run: |
+          contem() {
+            for i in 1 2 3; do
+              code=$(curl -s -o corpo.txt -w "%{http_code}" --max-time 20 "$1")
+              if [ "$code" = "200" ] && grep -qF "$2" corpo.txt; then echo "OK   $1"; return 0; fi
+              [ "$code" = "200" ] && echo "tentativa $i: $1 respondeu 200 sem o texto esperado" || echo "tentativa $i: $1 respondeu $code"
+              [ $i -lt 3 ] && sleep 20
+            done
+            [ "$code" = "200" ] && code="200 com a pagina errada (sem: $2)"
+            echo "::error::MEDSIS FORA DO AR: $1 respondeu $code"; return 1
+          }
+          fail=0
+          contem "https://medsis.co/"                          "Nossa miss"              || fail=1
+          contem "https://medsis.co/planos/"                   "Planos MEDSIS"           || fail=1
+          contem "https://app.medsis.co/"                      "Entrar · MEDSIS"         || fail=1
+          contem "https://app.medsis.co/versao.json"           "versao"                  || fail=1
+          contem "https://clinicavidaplena.medsis.co/"         "Agende a sua consulta"   || fail=1
+          contem "https://clinicavidaplena.medsis.co/paciente/" "Área do paciente"       || fail=1
+          contem "https://clinicavidaplena.medsis.co/entrar/"  "Entrar · Clínica Vida Plena" || fail=1
+          if [ "$TESTAR_FALHA" = "true" ]; then
+            echo "::error::MEDSIS FORA DO AR: teste de falha pedido a mao (os enderecos estao bem)"; fail=1
+          fi
+          exit $fail
+
+  manter-ligado:
+    if: github.event.schedule == '7 12 1 * *'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Reativa o roteiro para o GitHub nao desligar o agendamento
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/alerta.yml/enable" && echo "Roteiro reativado"
