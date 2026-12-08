@@ -3,7 +3,7 @@
 name: Alerta de queda
 on:
   schedule:
-    - cron: "*/15 * * * *"
+    - cron: "4,19,34,49 * * * *"
     # Uma vez por mes: reativa este roteiro (o GitHub desliga agendamento parado ha 60 dias).
     - cron: "7 12 1 * *"
   workflow_dispatch:
